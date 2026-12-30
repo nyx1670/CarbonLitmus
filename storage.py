@@ -273,6 +273,9 @@ class MonthlyRecord:
     material_purchases: dict[str, list[float]] = field(default_factory=dict)
     total_electricity_kwh: float = 0.0
     production_electricity_kwh: float = 0.0
+    # No production sub-meter: the kWh is worked out from the recipes each
+    # time, so it is never stored.
+    production_kwh_estimated: bool = False
     fuel_type: str = ""
     fuel_quantity: float = 0.0
     fuel_unit: str = ""
@@ -288,6 +291,7 @@ class MonthlyRecord:
             "material_purchases": self.material_purchases,
             "total_electricity_kwh": self.total_electricity_kwh,
             "production_electricity_kwh": self.production_electricity_kwh,
+            "production_kwh_estimated": self.production_kwh_estimated,
             "fuel_type": self.fuel_type,
             "fuel_quantity": self.fuel_quantity,
             "fuel_unit": self.fuel_unit,
@@ -308,6 +312,7 @@ class MonthlyRecord:
             },
             total_electricity_kwh=float(d.get("total_electricity_kwh", 0.0)),
             production_electricity_kwh=float(d.get("production_electricity_kwh", 0.0)),
+            production_kwh_estimated=bool(d.get("production_kwh_estimated", False)),
             fuel_type=d.get("fuel_type", ""),
             fuel_quantity=float(d.get("fuel_quantity", 0.0)),
             fuel_unit=d.get("fuel_unit", ""),
@@ -452,6 +457,29 @@ class Workspace:
             Path(data_dir) / filename,
             default={"schema_version": SCHEMA_VERSION, "users": {}},
         )
+        # Half-finished months live apart: saving one on every step must not
+        # overwrite the only backup of the real data.
+        self.drafts = JsonStore(
+            Path(data_dir) / "drafts.json",
+            default={"schema_version": SCHEMA_VERSION, "users": {}},
+        )
+        # Where the blocks sit on the node canvas, and what is wired.
+        self.graphs = JsonStore(
+            Path(data_dir) / "graphs.json",
+            default={"schema_version": SCHEMA_VERSION, "users": {}},
+        )
+        # Changed emission factors, and the life-cycle entries per month.
+        # Apart from the monthly record, so no screen that rewrites a month
+        # can drop them.
+        self.overrides = JsonStore(
+            Path(data_dir) / "factors.json",
+            default={"schema_version": SCHEMA_VERSION, "users": {}},
+        )
+        self.lifecycle = JsonStore(
+            Path(data_dir) / "lifecycle.json",
+            default={"schema_version": SCHEMA_VERSION, "users": {}},
+        )
+        self.data_dir = Path(data_dir)
 
     # -- internals ---------------------------------------------------------
 
@@ -606,12 +634,104 @@ class Workspace:
         return record
 
     def delete_monthly(self, username: str, period: str) -> None:
+        if period not in self._read()["users"].get(username, {}).get("monthly", {}):
+            raise StorageError(f"no data for {period!r} under user {username!r}")
+        self.delete_month(username, period)
+
+    def delete_month(self, username: str, period: str) -> list[str]:
+        """Remove everything kept for a month, saved or not. Products stay.
+
+        Returns the products that lost their "evidence attached" claim.
+        """
+        import evidence_store
+
+        # Files first: if one is locked, nothing else has been removed yet.
+        evidence_store.delete_month(self, username, period)
         data = self._read()
         months = data["users"].get(username, {}).get("monthly", {})
-        if period not in months:
-            raise StorageError(f"no data for {period!r} under user {username!r}")
-        del months[period]
-        self.store.write(data)
+        latest = bool(months) and period == max(months)
+        if months.pop(period, None) is not None:
+            self.store.write(data)
+        # A month entered again must not inherit any of these.
+        self.delete_draft(username, period)
+        graphs = self.graphs.read()
+        if graphs.get("users", {}).get(username, {}).pop(period, None) is not None:
+            self.graphs.write(graphs)
+        self.save_lifecycle(username, period, {})
+
+        # Buyers are told evidence backs the latest saved month.
+        reset: list[str] = []
+        if latest and not (months and evidence_store.listing(
+                self, username, max(months))):
+            for code in self.list_products(username):
+                record = self.get_product(username, code)
+                if record.review_status == "EVIDENCE_ATTACHED":
+                    record.review_status = "SELF_DECLARED"
+                    self.save_product(username, record)
+                    reset.append(code)
+        return reset
+
+    # -- unfinished months ------------------------------------------------
+
+    def list_drafts(self, username: str) -> list[str]:
+        data = self.drafts.read()
+        return sorted(data.get("users", {}).get(username, {}).keys())
+
+    def get_draft(self, username: str, period: str) -> dict | None:
+        data = self.drafts.read()
+        return data.get("users", {}).get(username, {}).get(period)
+
+    def save_draft(self, username: str, period: str, draft: dict) -> None:
+        data = self.drafts.read()
+        data.setdefault("users", {}).setdefault(username, {})[period] = draft
+        self.drafts.write(data)
+
+    def delete_draft(self, username: str, period: str) -> None:
+        data = self.drafts.read()
+        if data.get("users", {}).get(username, {}).pop(period, None) is not None:
+            self.drafts.write(data)
+
+    # -- canvas layouts ---------------------------------------------------
+
+    def get_graph(self, username: str, period: str) -> dict | None:
+        data = self.graphs.read()
+        return data.get("users", {}).get(username, {}).get(period)
+
+    def save_graph(self, username: str, period: str, graph: dict) -> None:
+        data = self.graphs.read()
+        data.setdefault("users", {}).setdefault(username, {})[period] = graph
+        self.graphs.write(data)
+
+    def list_graphs(self, username: str) -> list[str]:
+        data = self.graphs.read()
+        return sorted(data.get("users", {}).get(username, {}).keys())
+
+    # -- changed emission factors -----------------------------------------
+
+    def get_overrides(self, username: str) -> dict:
+        data = self.overrides.read()
+        return data.get("users", {}).get(username, {})
+
+    def add_override(self, username: str, factor_id: str, entry: dict) -> None:
+        data = self.overrides.read()
+        data.setdefault("users", {}).setdefault(username, {}).setdefault(
+            factor_id, []).append(entry)
+        self.overrides.write(data)
+
+    # -- life-cycle entries -----------------------------------------------
+
+    def get_lifecycle(self, username: str, period: str) -> dict:
+        data = self.lifecycle.read()
+        return data.get("users", {}).get(username, {}).get(period, {})
+
+    def save_lifecycle(self, username: str, period: str, entries: dict) -> None:
+        data = self.lifecycle.read()
+        months = data.setdefault("users", {}).setdefault(username, {})
+        if entries:
+            months[period] = entries
+        else:
+            months.pop(period, None)
+        self.lifecycle.write(data)
 
     # -- recipes, pinned to a period --------------------------------------
 

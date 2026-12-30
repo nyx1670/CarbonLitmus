@@ -41,12 +41,14 @@ from reportlab.platypus import (
     TableStyle,
 )
 
+import lifecycle
+
 __all__ = ["supplier_report_pdf", "buyer_report_pdf"]
 
 ASSETS_DIR = Path(__file__).parent / "assets"
 LOGO_PATH = ASSETS_DIR / "carbonLitmus_logo.png"
 
-BRAND = colors.HexColor("#3F6B2E")
+BRAND = colors.HexColor("#0F7C54")
 INK = colors.HexColor("#1F2937")
 MUTED = colors.HexColor("#6B7280")
 RULE = colors.HexColor("#D1D5DB")
@@ -166,7 +168,7 @@ def _footer(story: list, styles: dict, audit_hash: str,
     story.append(Spacer(1, 10))
     if placeholder:
         story.append(Paragraph(
-            "<b>Every emission factor used here is a placeholder.</b> These "
+            "<b>The emission factors used here are placeholders or unverified entries.</b> These "
             "figures are illustrative, not a real carbon footprint, and must "
             "not be presented as verified or certified.", styles["warn"]))
         story.append(Spacer(1, 6))
@@ -224,6 +226,16 @@ def supplier_report_pdf(report) -> bytes:
         ["Scope 3 (purchased materials)",
          f"{scopes['SCOPE_3_UPSTREAM']:,.0f} kgCO2e"],
     ], widths=[85 * mm, None]))
+
+    if report.by_stage():
+        story.append(Paragraph("Life cycle", styles["h2"]))
+        story.append(_table(
+            [["Stage", "kgCO2e"],
+             ["Materials, energy and fuel", f"{report.total_kgco2e:,.0f}"]]
+            + [[lifecycle.STAGES[s], f"{v:,.0f}"]
+               for s, v in report.by_stage().items()]
+            + [["Life-cycle total", f"{report.life_cycle_total:,.0f}"]],
+            widths=[85 * mm, None]))
 
     intensities = sorted(
         ((name, p.per_unit_kgco2e) for name, p in report.products.items()),
@@ -360,6 +372,15 @@ def buyer_report_pdf(view) -> bytes:
         story.append(_bar_chart(
             sorted(pairs, key=lambda row: row[1], reverse=True),
             "kgCO2e by product"))
+
+    if view.stages:
+        story.append(Paragraph("Life cycle of your purchases", styles["h2"]))
+        story.append(_table(
+            [["Stage", "kgCO2e"],
+             ["Materials, energy and fuel", f"{view.total_kgco2e:,.0f}"]]
+            + [[lifecycle.STAGES[s], f"{v:,.0f}"] for s, v in view.stages.items()]
+            + [["Life-cycle total", f"{view.life_cycle_kgco2e:,.0f}"]],
+            widths=[85 * mm, None]))
 
     story.append(Paragraph("What this covers", styles["h2"]))
     story.append(Paragraph(view.boundary_note, styles["body"]))

@@ -179,7 +179,9 @@ class FactorCatalogue:
         footprint" banner. It should be False only once real sourced values
         are in place.
         """
-        return all("placeholder" in f.version.lower() for f in self.factors.values())
+        return all("placeholder" in f.version.lower()
+                   or f.version.startswith("self-entered")
+                   for f in self.factors.values())
 
 
 def load_factors(path: Path | str) -> FactorCatalogue:
@@ -271,7 +273,7 @@ def load_vocabularies(path: Path | str) -> Vocabularies:
             path, "ProductTypes", ["product_type", "category", "default_unit"])
     except ImportError_:
         # An older factor sheet has no vocabulary. Rather than fail, fall
-        # back to an empty list -- the Products page then says what to add.
+        # back to an empty list -- My listings then has nothing to edit.
         return Vocabularies(materials, [], {}, {})
 
     product_types, categories, units = [], {}, {}

@@ -24,7 +24,7 @@ THE DELIBERATE GAP
 The controlled product list in the Carbon Emission Data Sheet is longer
 than what these three suppliers make -- Frying Pans, Metal Pencil Cases,
 Wires, Hinges and more are unused. That is on purpose: it leaves something
-to register live when demonstrating the Products page.
+to register live when demonstrating a new product.
 """
 
 from __future__ import annotations

@@ -3,7 +3,7 @@ Product photos for Carbon Link.
 
 ONE PLACE THAT KNOWS THE FILENAME
 ---------------------------------
-The Products page writes a photo, Carbon Link reads it, and
+My listings writes a photo, Carbon Link reads it, and
 make_product_placeholders.py fills the gaps. All three ask this module for
 the path, so the naming convention cannot drift between them — which it
 would, silently, the first time someone changed a slug rule.

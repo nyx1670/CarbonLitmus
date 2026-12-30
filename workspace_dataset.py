@@ -32,10 +32,12 @@ class _SupplierView:
     purchases: dict[str, tuple[float, float]] = field(default_factory=dict)
     total_electricity_kwh: float = 0.0
     production_electricity_kwh: float = 0.0
+    production_kwh_estimated: bool = False
     fuel_type: str = ""
     fuel_quantity: float = 0.0
     fuel_unit: str = ""
     buyer_shares: list[tuple[str, str, float]] = field(default_factory=list)
+    lifecycle: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -118,6 +120,8 @@ def build_dataset(
     period: str,
     *,
     supplier_name: str | None = None,
+    month: MonthlyRecord | None = None,
+    with_lifecycle: bool = True,
 ) -> WorkspaceDataset:
     """Assemble one supplier's period from the store.
 
@@ -125,7 +129,9 @@ def build_dataset(
     recipe: without kg-per-unit there is no basis to allocate material on,
     and a silent zero would understate the footprint.
     """
-    month: MonthlyRecord = workspace.get_monthly(username, period)
+    # `month` lets an unsaved record be run through the same pipeline.
+    if month is None:
+        month = workspace.get_monthly(username, period)
     company = supplier_name or username
 
     recipe_material: dict[str, dict[str, float]] = {}
@@ -133,7 +139,13 @@ def build_dataset(
     products: dict[str, _ProductView] = {}
 
     for code in workspace.list_products(username):
-        record: ProductRecord = workspace.recipe_for(username, code, period)
+        # The recipe date only matters for what was actually made: a product
+        # added later must not break an older month.
+        record: ProductRecord = (
+            workspace.recipe_for(username, code, period)
+            if month.production.get(code, 0) > 0
+            else workspace.get_product(username, code)
+        )
         products[code] = _ProductView(
             product=code,
             unit=record.production_unit,
@@ -154,13 +166,19 @@ def build_dataset(
         if code not in recipe_material:
             raise StorageError(
                 f"{code}: produced in {period} but has no material recipe. "
-                "Add kg-per-unit on the Products page -- a missing recipe "
+                "Add kg-per-unit under My listings -- a missing recipe "
                 "would silently understate this product's footprint."
             )
         if not recipe_electricity.get(code):
             raise StorageError(
                 f"{code}: produced in {period} but has no kWh-per-unit."
             )
+
+    production_kwh = month.production_electricity_kwh
+    if month.production_kwh_estimated:
+        production_kwh = sum(
+            recipe_electricity[code] * units for code, units in produced.items()
+        )
 
     supplier = _SupplierView(
         company=company,
@@ -172,11 +190,14 @@ def build_dataset(
             for material, values in month.material_purchases.items()
         },
         total_electricity_kwh=month.total_electricity_kwh,
-        production_electricity_kwh=month.production_electricity_kwh,
+        production_electricity_kwh=production_kwh,
+        production_kwh_estimated=month.production_kwh_estimated,
         fuel_type=month.fuel_type,
         fuel_quantity=month.fuel_quantity,
         fuel_unit=month.fuel_unit,
         buyer_shares=_buyer_shares(month.sales, produced),
+        lifecycle=(workspace.get_lifecycle(username, period)
+                   if with_lifecycle else {}),
     )
 
     buyers = {

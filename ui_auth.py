@@ -36,6 +36,7 @@ from auth import AuthError, UserStore
 __all__ = [
     "SESSION_USER_KEY",
     "SESSION_NAME_KEY",
+    "LOGIN_DISABLED",
     "current_user",
     "require_login",
     "render_sidebar_account",
@@ -44,6 +45,12 @@ __all__ = [
 
 SESSION_USER_KEY = "auth_user"
 SESSION_NAME_KEY = "auth_display_name"
+
+# Sign-in is switched off for now. Every visitor is the same guest and
+# shares one workspace. Set to False to bring the sign-in form back.
+LOGIN_DISABLED = True
+GUEST_USER = "guest"
+GUEST_NAME = "Guest"
 
 
 @st.cache_resource
@@ -120,6 +127,11 @@ def require_login(*, heading: str = "Carbon Litmus") -> str:
     if user:
         return user
 
+    if LOGIN_DISABLED:
+        st.session_state[SESSION_USER_KEY] = GUEST_USER
+        st.session_state[SESSION_NAME_KEY] = GUEST_NAME
+        return GUEST_USER
+
     store = _user_store()
 
     _, middle, _ = st.columns([1, 2, 1])
@@ -140,6 +152,14 @@ def require_login(*, heading: str = "Carbon Litmus") -> str:
 
 def render_sidebar_account() -> None:
     """Who is signed in, plus a sign-out button. Call after require_login()."""
+    if LOGIN_DISABLED:
+        # The sidebar only held the account controls, so hide it entirely.
+        st.markdown(
+            '<style>[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], '
+            '[data-testid="stExpandSidebarButton"] { display: none !important; }</style>',
+            unsafe_allow_html=True,
+        )
+        return
     user = current_user()
     if not user:
         return

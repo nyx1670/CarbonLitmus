@@ -37,6 +37,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 import carbon_math as cm
+import lifecycle
 from carbon_math.reconcile import (
     RecipeLine,
     StreamKind,
@@ -67,10 +68,18 @@ class ProductFootprint:
     material_kgco2e: dict[str, float] = field(default_factory=dict)
     electricity_kgco2e: float = 0.0
     fuel_kgco2e: float = 0.0
+    # Life-cycle stages beyond the three above, kept out of the totals that
+    # are compared between suppliers.
+    stage_kgco2e: dict[str, float] = field(default_factory=dict)
+    factor_ids: set = field(default_factory=set)
 
     @property
     def total_kgco2e(self) -> float:
         return sum(self.material_kgco2e.values()) + self.electricity_kgco2e + self.fuel_kgco2e
+
+    @property
+    def life_cycle_kgco2e(self) -> float:
+        return self.total_kgco2e + sum(self.stage_kgco2e.values())
 
     @property
     def per_unit_kgco2e(self) -> float:
@@ -94,6 +103,11 @@ class BuyerAttribution:
     share_pct: float
     units: float
     kgco2e: float
+    stage_kgco2e: float = 0.0
+
+    @property
+    def life_cycle_kgco2e(self) -> float:
+        return self.kgco2e + self.stage_kgco2e
 
 
 @dataclass
@@ -112,6 +126,21 @@ class MonthlyReport:
     factors_are_placeholder: bool
     notes: tuple[str, ...] = ()
     audit_hash: str = ""
+    electricity_estimated: bool = False
+    # Factors used this month that the supplier changed, for the audit trail.
+    self_entered: tuple = ()
+
+    def by_stage(self) -> dict[str, float]:
+        """Life-cycle stages with something in them, in life-cycle order."""
+        return {
+            stage: total for stage in lifecycle.STAGES
+            if (total := sum(p.stage_kgco2e.get(stage, 0.0)
+                             for p in self.products.values()))
+        }
+
+    @property
+    def life_cycle_total(self) -> float:
+        return self.total_kgco2e + sum(self.by_stage().values())
 
     @property
     def total_kgco2e(self) -> float:
@@ -152,10 +181,17 @@ class BuyerReport:
     factors_are_placeholder: bool
     boundary_note: str
     audit_hash: str = ""
+    electricity_estimated: bool = False
+    stages: dict[str, float] = field(default_factory=dict)
+    self_entered_factors: int = 0
 
     @property
     def total_kgco2e(self) -> float:
         return sum(line.kgco2e for line in self.lines)
+
+    @property
+    def life_cycle_kgco2e(self) -> float:
+        return sum(line.life_cycle_kgco2e for line in self.lines)
 
 
 def build_monthly_report(dataset, factors, supplier_name: str) -> MonthlyReport:
@@ -180,6 +216,14 @@ def build_monthly_report(dataset, factors, supplier_name: str) -> MonthlyReport:
         raise cm.ValidationError(f"{supplier_name} produced nothing this period")
 
     reconciliations: list[StreamReconciliation] = []
+
+    # The Excel loader has no such field, hence getattr.
+    estimated = getattr(data, "production_kwh_estimated", False)
+    if estimated:
+        notes.append(
+            "Production electricity is estimated from the recipes (no "
+            "sub-meter); the rest of the metered total is treated as overhead"
+        )
 
     # --- 1. materials -----------------------------------------------------
     for material, (bought, leftover) in data.purchases.items():
@@ -302,6 +346,21 @@ def build_monthly_report(dataset, factors, supplier_name: str) -> MonthlyReport:
                     cm.calculate_activity_emission(line, fuel_factor).emissions_kgco2e
                 )
 
+    # --- 3b. which factors each product leans on, and later stages --------
+    for name, footprint in products.items():
+        footprint.factor_ids = {
+            factors.for_material(m).factor_id for m in footprint.material_kgco2e}
+        footprint.factor_ids.add(grid.factor_id)
+        if footprint.fuel_kgco2e:
+            footprint.factor_ids.add(factors.for_material(data.fuel_type).factor_id)
+
+    stages, stage_ids, stage_inputs = lifecycle.compute(
+        getattr(data, "lifecycle", None), data.production,
+        dataset.recipe_material, grid, factors)
+    for name, footprint in products.items():
+        footprint.stage_kgco2e = stages.get(name, {})
+        footprint.factor_ids |= stage_ids.get(name, set())
+
     # --- 4. buyers --------------------------------------------------------
     attributions: list[BuyerAttribution] = []
     for product_id, buyer_id, share_pct in data.buyer_shares:
@@ -314,6 +373,7 @@ def build_monthly_report(dataset, factors, supplier_name: str) -> MonthlyReport:
                 share_pct=share_pct,
                 units=footprint.units_produced * fraction,
                 kgco2e=footprint.total_kgco2e * fraction,
+                stage_kgco2e=sum(footprint.stage_kgco2e.values()) * fraction,
             )
         )
 
@@ -342,7 +402,24 @@ def build_monthly_report(dataset, factors, supplier_name: str) -> MonthlyReport:
         factor_source=factors.source_file,
         factors_are_placeholder=factors.all_placeholder,
         notes=tuple(notes),
+        electricity_estimated=estimated,
     )
+
+    used_stage_factors = set().union(*stage_ids.values())
+    changed = []
+    for fid in sorted(set().union(*(p.factor_ids for p in products.values()))):
+        factor = lifecycle.factor_for(factors, fid)
+        if factor.version.startswith("self-entered"):
+            changed.append({
+                "factor": fid, "value": factor.value,
+                "unit": factor.denominator_unit, "source": factor.source,
+                "from": factor.published,
+                "entered": factor.version.removeprefix("self-entered ")})
+    report.self_entered = tuple(changed)
+    if changed:
+        report.notes += (
+            f"{len(changed)} emission factor(s) were entered by the supplier "
+            "and have not been verified",)
 
     # EQ-13: hash the INPUTS, the factor versions, the policy and the code
     # version -- never the results. Same inputs must give the same digest,
@@ -353,6 +430,7 @@ def build_monthly_report(dataset, factors, supplier_name: str) -> MonthlyReport:
         | ({factors.for_material(data.fuel_type).factor_id}
            if data.fuel_quantity > 0 else set())
     )
+    used_factor_ids = sorted(set(used_factor_ids) | used_stage_factors)
     report.audit_hash = cm.audit_hash(
         cm.build_envelope(
             inputs={
@@ -364,15 +442,19 @@ def build_monthly_report(dataset, factors, supplier_name: str) -> MonthlyReport:
                 "production_electricity_kwh": data.production_electricity_kwh,
                 "fuel": [data.fuel_type, data.fuel_quantity, data.fuel_unit],
                 "buyer_shares": sorted(data.buyer_shares),
+                # Added only when true, so earlier hashes do not change.
+                **({"production_electricity_estimated": True} if estimated else {}),
+                **({"life_cycle": stage_inputs} if stage_inputs else {}),
             },
             factor_snapshots={
                 fid: {
-                    "value": factors.factors[fid].value,
-                    "unit": factors.factors[fid].denominator_unit,
-                    "version": factors.factors[fid].version,
-                    "source": factors.factors[fid].source,
+                    "value": f.value,
+                    "unit": f.denominator_unit,
+                    "version": f.version,
+                    "source": f.source,
                 }
                 for fid in used_factor_ids
+                for f in [lifecycle.factor_for(factors, fid)]
             },
             policy_snapshot={
                 "material_allocation": "recipe x quantity (quantity-weighted)",
@@ -391,6 +473,27 @@ def build_monthly_report(dataset, factors, supplier_name: str) -> MonthlyReport:
     return report
 
 
+def boundary_text(stages) -> str:
+    """What a report covers, built from the stages that were really entered."""
+    entered = [lifecycle.STAGES[s].lower() for s in lifecycle.STAGES if stages.get(s)]
+    missing = [name for keys, name in (
+        (("inbound", "outbound"), "transport"), (("packaging",), "packaging"),
+        (("waste",), "waste treatment"), (("use",), "product use"),
+        (("end_of_life",), "end-of-life"))
+        if not any(stages.get(k) for k in keys)]
+    text = ("Covers purchased materials, production electricity and on-site "
+            "fuel for the products listed. ")
+    if entered:
+        text += (f"Also covers, from the supplier's own entries: "
+                 f"{', '.join(entered)}. ")
+    left_out = ["site overhead"] + missing
+    joined = ", ".join(left_out[:-1]) + (" and " if left_out[:-1] else "") + left_out[-1]
+    return (text + f"{joined[0].upper()}{joined[1:]} "
+            f"{'are' if left_out[:-1] else 'is'} not included. This is a partial "
+            "footprint, not a full product carbon footprint, and it has not "
+            "been verified by an accredited third party.")
+
+
 def buyer_view(report: MonthlyReport, buyer_id: str) -> BuyerReport:
     """The privacy-scoped slice for one buyer.
 
@@ -404,6 +507,13 @@ def buyer_view(report: MonthlyReport, buyer_id: str) -> BuyerReport:
         )
 
     bought = {line.product_id for line in lines}
+    # This buyer's share of each later stage, for their products only.
+    stages: dict[str, float] = {}
+    for line in lines:
+        for stage, value in report.products[line.product_id].stage_kgco2e.items():
+            stages[stage] = stages.get(stage, 0.0) + value * line.share_pct / 100.0
+    leaned_on = set().union(*(report.products[p].factor_ids for p in bought))
+    changed = sum(1 for f in report.self_entered if f["factor"] in leaned_on)
     return BuyerReport(
         buyer_id=buyer_id,
         supplier=report.supplier,
@@ -419,12 +529,19 @@ def buyer_view(report: MonthlyReport, buyer_id: str) -> BuyerReport:
         },
         factor_source=report.factor_source,
         factors_are_placeholder=report.factors_are_placeholder,
-        boundary_note=(
-            "Covers purchased materials, production electricity and on-site "
-            "fuel for the products listed. Site overhead, transport, "
-            "packaging and end-of-life are not included. This is a partial "
-            "footprint, not a full product carbon footprint, and it has not "
-            "been verified by an accredited third party."
+        boundary_note=boundary_text(stages)
+        + (
+            " Production electricity is estimated from per-unit recipes, "
+            "not metered."
+            if report.electricity_estimated else ""
+        )
+        + (
+            f" {changed} emission factor(s) were entered by the supplier and "
+            "have not been verified."
+            if changed else ""
         ),
+        stages={s: stages[s] for s in lifecycle.STAGES if stages.get(s)},
+        self_entered_factors=changed,
         audit_hash=report.audit_hash,
+        electricity_estimated=report.electricity_estimated,
     )

@@ -29,11 +29,11 @@ SIZE = 600
 
 # Soft, distinguishable tints so a wall of placeholders is still scannable.
 PALETTE = [
-    ("#E8F0E3", "#5B7F45"),
+    ("#E3F1EC", "#0F7C54"),
     ("#E3EAF3", "#3E5F86"),
     ("#F3EBE3", "#8A6A43"),
     ("#F0E3EC", "#80456F"),
-    ("#E3F1F1", "#2F6E6E"),
+    ("#E3F1EC", "#2F6E59"),
     ("#F1EEE0", "#7A7334"),
 ]
 

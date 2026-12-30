@@ -12,36 +12,24 @@ from pathlib import Path
 import os
 import streamlit as st
 import streamlit.components.v1 as components
+from ui_auth import LOGIN_DISABLED
 import time
 
 ASSETS_DIR = Path(__file__).parent / "assets"
-LOGO_PATH = ASSETS_DIR / "carbonLitmus_logo.png"
-HERO_BG_PATH = ASSETS_DIR / "illust.png"
+LOGO_PATH = ASSETS_DIR / "logo_small.png"
+HERO_BG_PATH = ASSETS_DIR / "hero_banner.jpg"
 
 # Height reserved for the navbar; also used to push page content down
 # so it isn't hidden underneath it. Keep these in sync.
 HEADER_HEIGHT_PX = 0  # Streamlit's own toolbar (Deploy button, menu), pinned to its native size below
 NAVBAR_HEIGHT_PX = 110
-NAVBAR_TOP_PX = 16
+NAVBAR_TOP_PX = 0
 NAVBAR_GAP_PX = 24
 CONTENT_TOP_OFFSET_PX = NAVBAR_TOP_PX + NAVBAR_HEIGHT_PX + NAVBAR_GAP_PX
 
 # (label shown in navbar, path to the page file relative to app.py)
 # NOTE: "Contact" and "About Us" are rendered via raw HTML to allow CSS
 # drop-down targeting without Streamlit container interference.
-NAV_LINKS = [
-    ("Products", "pages/0_Products.py"),
-    ("Emission Calculation", "pages/1_Emission_Calculation.py"),
-    ("Monthly Report", "pages/6_Monthly_Report.py"),
-    ("Carbon Link", "pages/7_Carbon_Link.py"),
-    ("Sell Carbon Credit", "pages/5_Sell_Carbon_Credit.py"),
-]
-
-# Column widths for the navbar. One entry per NAV_LINKS item, so adding a
-# link no longer silently drops it: the old code zipped NAV_LINKS against
-# exactly three hardcoded columns, and anything past the third disappeared.
-NAV_LINK_WIDTHS = [1.0, 1.7, 1.3, 1.1, 1.4]
-
 # Page FILE paths, not URLs. st.page_link needs the file so it can navigate
 # inside the running session; a URL would reload the document and start a
 # new session, which logs the user out.
@@ -49,6 +37,34 @@ ABOUT_US_PAGE = "pages/4_About_Us.py"
 CONTACT_PAGE = "pages/3_Contact.py"
 CONSULTANT_PAGE = "pages/2_Professional_Consultant.py"
 ACCOUNT_PAGE = "pages/8_Account.py"
+AWARDS_PAGE = "pages/9_Awards.py"
+WORKS_PAGE = "pages/10_Our_Works.py"
+
+# Shown under "About Us" in the navbar and on the About Us page.
+ABOUT_LINKS = [
+    ("Contact Us", CONTACT_PAGE),
+    ("Awards", AWARDS_PAGE),
+    ("Our Works", WORKS_PAGE),
+]
+
+# The lower row of the header: (label, page it opens, submenu). A group opens
+# its first page, so it still works where there is no hover.
+NAV_MENU = [
+    ("Carbon Footprint Management", "pages/1_Emission_Calculation.py", [
+        ("Data Entry", "pages/1_Emission_Calculation.py"),
+        ("Emission Factors", "pages/13_Emission_Factors.py"),
+    ]),
+    ("Analytics", "pages/6_Monthly_Report.py", [
+        ("Monthly Report", "pages/6_Monthly_Report.py"),
+        ("Charts and Comparison", "pages/12_Charts.py"),
+        ("Professional Consultant", CONSULTANT_PAGE),
+    ]),
+    ("Carbon Transaction", "pages/7_Carbon_Link.py", [
+        ("Carbon Link", "pages/7_Carbon_Link.py"),
+        ("Sell Carbon Credit", "pages/5_Sell_Carbon_Credit.py"),
+    ]),
+    ("About Us", ABOUT_US_PAGE, ABOUT_LINKS),
+]
 
 # Kept for anything still linking by URL.
 ABOUT_US_TARGET = "/About_Us"
@@ -116,7 +132,8 @@ _NAVBAR_FIX_SCRIPT = """
                 var cs = window.parent.getComputedStyle(el);
                 var pt = parseFloat(cs.paddingTop) || 0;
                 var mt = parseFloat(cs.marginTop) || 0;
-                if (pt > 4) { el.style.setProperty('padding-top', '0px', 'important'); }
+                var isPageBox = el.getAttribute('data-testid') === 'stMainBlockContainer';
+                if (pt > 4 && !isPageBox) { el.style.setProperty('padding-top', '0px', 'important'); }
                 if (mt > 4) { el.style.setProperty('margin-top', '0px', 'important'); }
                 el = el.parentElement;
                 hops++;
@@ -152,7 +169,7 @@ _NAVBAR_FIX_SCRIPT = """
 
             function applyHeight() {
                 var rect = navbar.getBoundingClientRect();
-                var total = 16 + rect.height + 24;
+                var total = rect.height + 24;
                 doc.documentElement.style.setProperty('--carbonlens-navbar-height', total + 'px');
             }
 
@@ -239,7 +256,7 @@ _GTRANSLATE_SCRIPT = """
                 background-color: transparent !important;
                 border: none !important;
                 padding: 0.45rem 0.8rem !important;
-                border-radius: 20px !important;
+                border-radius: 0 !important;
                 display: inline-flex !important;
                 align-items: center !important;
                 justify-content: center !important;
@@ -301,13 +318,24 @@ def inject_global_styles(hide_sidebar: bool = False) -> None:
     st.markdown(
         f"""
         <style>
-        @import url('https://fonts.googleapis.com/css2?family=Noto+Serif:ital,wght@0,400;0,600;0,700;1,400&display=swap');
-        @import url('https://fonts.googleapis.com/css2?family=Anta&family=Noto+Serif:wght@400;600;700&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700;800&family=Noto+Sans+Thai:wght@400;500;600;700;800&family=Noto+Sans+JP:wght@400;500;600;700;800&display=swap');
         
         html, body, [class*="css"] * {{ 
             font-size: 25px; 
-            font-family: 'Noto Serif', sans-serif !important;
+            font-family: 'Noto Sans', 'Noto Sans Thai', 'Noto Sans JP', sans-serif !important;
             color: #FFFFFF;
+        }}
+
+        /* Streamlit's own classes are st-emotion-cache-*, which the rule above
+           never matches, so the font has to be named on real containers. */
+        .stApp, .stApp label, .stApp input, .stApp textarea, .stApp button,
+        .stApp [data-testid="stMarkdownContainer"],
+        .stApp [data-testid="stCaptionContainer"],
+        .stApp [data-testid="stCaptionContainer"] *:not([data-testid="stIconMaterial"]):not(code):not(pre),
+        .stApp [data-testid="stMultiSelect"] div:not([data-testid="stIconMaterial"]),
+        .stApp [data-testid="stMultiSelect"] span:not([data-testid="stIconMaterial"]),
+        .stApp [data-testid="stMarkdownContainer"] *:not([data-testid="stIconMaterial"]):not(code):not(pre) {{
+            font-family: 'Noto Sans', 'Noto Sans Thai', 'Noto Sans JP', sans-serif !important;
         }}
 
         /* Explicit dark background — reinforces the .streamlit/config.toml
@@ -324,7 +352,7 @@ def inject_global_styles(hide_sidebar: bool = False) -> None:
            font the homepage hero/carousel titles use, so heading style is
            consistent across the whole app, not just the homepage. */
         h1, h2, h3 {{
-            font-family: 'Anta', sans-serif !important;
+            font-family: 'Noto Sans', 'Noto Sans Thai', 'Noto Sans JP', sans-serif !important;
         }}
         h2 {{ font-size: 2.0rem !important; }}
         h3 {{ font-size: 1.5rem !important; }}
@@ -335,11 +363,9 @@ def inject_global_styles(hide_sidebar: bool = False) -> None:
         label[data-baseweb="checkbox"] div,
         label[data-baseweb="radio"] div {{
             font-size: 24px !important;
-            font-family: 'Anta', sans-serif !important;
-            /* Was #5B7F45 -- a dark olive on a near-black page, about 4:1
-               contrast, which reads as muddy grey. This lighter sage keeps
-               the brand hue at roughly 9:1 against #0E1117. */
-            color: #A7D88B !important;
+            font-family: 'Noto Sans', 'Noto Sans Thai', 'Noto Sans JP', sans-serif !important;
+            /* Light teal from the logo: readable on #0E1117. */
+            color: #6EDCA8 !important;
             font-weight: 600 !important;
         }}
 
@@ -491,16 +517,16 @@ def inject_global_styles(hide_sidebar: bool = False) -> None:
 
         .carbonlens-fixed-navbar {{
             position: fixed !important;
-            top: 16px !important;
-            left: 2.5rem !important;
-            right: 2.5rem !important;
+            top: 0 !important;
+            left: 0 !important;
+            right: 0 !important;
             width: auto !important;
             z-index: 99999 !important;
-            background-color: rgba(14, 17, 23, 0.15) !important;
+            background-color: rgba(6, 14, 24, 0.96) !important;
             backdrop-filter: blur(12px) !important;
             -webkit-backdrop-filter: blur(12px) !important;
             transition: background-color 0.3s ease, box-shadow 0.3s ease !important;
-            border-radius: 18px !important;
+            border-radius: 0 !important;
             box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15) !important;
             margin: 0 !important;
             padding: 0.7rem 2rem !important;
@@ -516,7 +542,7 @@ def inject_global_styles(hide_sidebar: bool = False) -> None:
         }}
 
         .carbonlens-fixed-navbar:hover {{
-            background-color: rgba(14, 17, 23, 0.35) !important;
+            background-color: rgba(6, 14, 24, 0.98) !important;
             box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4) !important;
         }}
 
@@ -551,7 +577,7 @@ def inject_global_styles(hide_sidebar: bool = False) -> None:
             width: auto !important;
             background-color: transparent !important; 
             padding: 0.45rem 0.5rem !important; 
-            border-radius: 20px !important;
+            border-radius: 0 !important;
             border: none !important; 
             display: inline-flex !important;
             align-items: center !important;
@@ -578,7 +604,7 @@ def inject_global_styles(hide_sidebar: bool = False) -> None:
         [data-testid="stPageLink"] p,
         [data-testid="stPageLink"] span,
         [data-testid="stPageLink"] a {{
-            font-family: 'Noto Serif', serif !important;
+            font-family: 'Noto Sans', 'Noto Sans Thai', 'Noto Sans JP', sans-serif !important;
             font-size: clamp(13px, 1.1vw, 16px) !important; 
             white-space: nowrap !important;
             text-align: center !important;
@@ -609,7 +635,7 @@ def inject_global_styles(hide_sidebar: bool = False) -> None:
             display: inline-flex !important;
             align-items: center !important;
             justify-content: center !important;
-            font-family: 'Noto Serif', serif !important;
+            font-family: 'Noto Sans', 'Noto Sans Thai', 'Noto Sans JP', sans-serif !important;
             font-size: clamp(14px, 1.2vw, 17px) !important;
             white-space: normal !important;
             text-align: center !important;
@@ -617,7 +643,7 @@ def inject_global_styles(hide_sidebar: bool = False) -> None:
             color: #FFFFFF !important;
             text-decoration: none !important;
             padding: 0.45rem 0.8rem !important;
-            border-radius: 20px !important;
+            border-radius: 0 !important;
             transition: all 0.2s ease !important;
             margin: 0 !important;
             position: relative !important;
@@ -638,7 +664,7 @@ def inject_global_styles(hide_sidebar: bool = False) -> None:
             backdrop-filter: blur(10px) !important;
             -webkit-backdrop-filter: blur(10px) !important;
             border: 1px solid rgba(255, 255, 255, 0.08) !important;
-            border-radius: 20px !important;
+            border-radius: 0 !important;
             box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5) !important;
             padding: 0.5rem 0.4rem !important;
             min-width: 140px !important;
@@ -669,19 +695,19 @@ def inject_global_styles(hide_sidebar: bool = False) -> None:
         .carbonlens-navbar-dropdown-menu a {{
             display: block !important;
             padding: 0.6rem 1.4rem !important;
-            font-family: 'Noto Serif', serif !important;
+            font-family: 'Noto Sans', 'Noto Sans Thai', 'Noto Sans JP', sans-serif !important;
             font-size: 18px !important;
             text-align: center !important;
             white-space: nowrap !important;
             color: #FFFFFF !important;
             text-decoration: none !important;
-            border-radius: 14px !important;
+            border-radius: 0 !important;
             transition: all 0.2s ease !important;
         }}
 
         .carbonlens-navbar-dropdown-menu a:hover {{
             color: #FFFFFF !important;
-            background-color: #5B7F45 !important;
+            background-color: #0F7C54 !important;
         }}
 
         /* ------------------------------------------------------------- */
@@ -699,9 +725,9 @@ def inject_global_styles(hide_sidebar: bool = False) -> None:
 
         @media screen and (max-width: 900px) {{
             .carbonlens-fixed-navbar {{
-                top: 10px !important;
-                left: 10px !important;
-                right: 10px !important;
+                top: 0 !important;
+                left: 0 !important;
+                right: 0 !important;
             }}
             .carbonlens-fixed-navbar [data-testid="column"] {{
                 justify-content: flex-start !important;
@@ -709,6 +735,88 @@ def inject_global_styles(hide_sidebar: bool = False) -> None:
             .carbonlens-lang-container {{
                 justify-content: flex-start !important;
             }}
+        }}
+        /* ------------------------------------------------------------- */
+        /* Two-tier header                                               */
+        /* Column order: 1 logo, 2-5 NAV_MENU,                          */
+        /* 6 account (hidden while sign-in is off), 7 language.          */
+        /* ------------------------------------------------------------- */
+        .carbonlens-fixed-navbar, .carbonlens-fixed-navbar:hover {{
+            display: grid !important;
+            grid-template-columns: 1fr repeat(4, max-content) !important;
+            grid-template-rows: auto auto !important;
+            align-items: center !important;
+            gap: 6px 8px !important;
+            min-height: 0 !important;
+            padding: 10px 40px 12px 40px !important;
+            background-color: #040A14 !important;
+            background-image:
+                radial-gradient(70% 130% at 55% 125%, rgba(24, 160, 105, 0.42), rgba(24, 160, 105, 0) 65%),
+                radial-gradient(35% 90% at 88% -10%, rgba(40, 110, 190, 0.35), rgba(40, 110, 190, 0) 70%),
+                radial-gradient(rgba(150, 230, 193, 0.16) 1px, rgba(0, 0, 0, 0) 1.6px),
+                linear-gradient(180deg, #02060E 0%, #0A1C30 100%) !important;
+            background-size: auto, auto, 22px 22px, auto !important;
+            border-bottom: 1px solid rgba(110, 220, 168, 0.35) !important;
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45) !important;
+        }}
+        .carbonlens-fixed-navbar > [data-testid="stColumn"] {{ width: auto !important; min-width: 0 !important; flex: none !important; padding: 0 !important; }}
+        .carbonlens-fixed-navbar > [data-testid="stColumn"]:nth-child(1) {{ grid-column: 1; grid-row: 1 / 3; justify-self: start; }}
+        .carbonlens-fixed-navbar > [data-testid="stColumn"]:nth-child(n+2):nth-child(-n+5) {{ grid-row: 2; overflow: visible !important; }}
+        .carbonlens-fixed-navbar > [data-testid="stColumn"]:nth-child(2) {{ grid-column: 2; }}
+        .carbonlens-fixed-navbar > [data-testid="stColumn"]:nth-child(3) {{ grid-column: 3; }}
+        .carbonlens-fixed-navbar > [data-testid="stColumn"]:nth-child(4) {{ grid-column: 4; }}
+        .carbonlens-fixed-navbar > [data-testid="stColumn"]:nth-child(5) {{ grid-column: 5; }}
+        [class*="st-key-menu_"] {{ position: relative; gap: 0 !important; width: max-content !important; }}
+        [class*="st-key-sub_"] {{
+            position: absolute !important; top: 100%; right: 0; z-index: 1000000;
+            width: max-content !important; min-width: 260px; gap: 0 !important; padding: 6px 0;
+            background: #0A1C30; border: 1px solid rgba(110, 220, 168, 0.35);
+            box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+            visibility: hidden; opacity: 0;
+        }}
+        @media (hover: hover) {{ [class*="st-key-menu_"]:hover [class*="st-key-sub_"] {{ visibility: visible; opacity: 1; }} }}
+        [class*="st-key-menu_"]:has(a:focus-visible) [class*="st-key-sub_"] {{ visibility: visible; opacity: 1; }}
+        [class*="st-key-sub_"] > div, [class*="st-key-sub_"] [data-testid="stPageLink"], [class*="st-key-sub_"] [data-testid="stPageLink"] a {{ width: 100% !important; margin: 0 !important; }}
+        [class*="st-key-sub_"] [data-testid="stPageLink"] a {{ padding: 9px 18px !important; justify-content: flex-start !important; }}
+        /* Touch screens cannot hover: a group's pages are listed on the page. */
+        .st-key-subnav {{ display: none !important; margin-bottom: 20px; }}
+        @media (hover: none) {{ .st-key-subnav {{ display: flex !important; }} }}
+        .st-key-subnav [data-testid="stPageLink"] a {{ border: 1px solid rgba(255, 255, 255, 0.45); padding: 8px 14px !important; }}
+        /* Streamlit clips the label to its line box, cutting off g and y. */
+        .carbonlens-fixed-navbar [data-testid="stPageLink"] a > span {{ overflow: visible !important; }}
+        .carbonlens-fixed-navbar [data-testid="stPageLink"], .carbonlens-fixed-navbar [data-testid="stPageLink"] a {{ border-radius: 0 !important; }}
+        .carbonlens-fixed-navbar > [data-testid="stColumn"]:nth-child(6) {{ grid-column: 2 / 6; grid-row: 1; justify-self: end; margin-right: 68px !important; }}
+        .carbonlens-fixed-navbar > [data-testid="stColumn"]:nth-child(7) {{ grid-column: 2 / 6; grid-row: 1; justify-self: end; width: 52px !important; border-left: 1px solid rgba(255, 255, 255, 0.35); padding-left: 8px !important; }}
+        .carbonlens-fixed-navbar > [data-testid="stColumn"]:nth-child(6) [data-testid="stPageLink"] a {{
+            justify-content: center !important;
+            border: 1px solid rgba(255, 255, 255, 0.75) !important; padding: 8px 20px !important;
+        }}
+        .carbonlens-fixed-navbar > [data-testid="stColumn"]:nth-child(2) [data-testid="stPageLink"] a {{
+            background: #0F7C54 !important; padding: 11px 20px !important;
+        }}
+        .carbonlens-fixed-navbar > [data-testid="stColumn"]:nth-child(2) [data-testid="stPageLink"] p {{ font-weight: 700 !important; }}
+        /* The teal button is the menu entry only, not its submenu. */
+        .carbonlens-fixed-navbar > [data-testid="stColumn"]:nth-child(2) [class*="st-key-sub_"] [data-testid="stPageLink"] a {{
+            background: transparent !important; padding: 9px 18px !important;
+        }}
+        .carbonlens-fixed-navbar > [data-testid="stColumn"]:nth-child(2) [class*="st-key-sub_"] [data-testid="stPageLink"] p {{ font-weight: 400 !important; }}
+        @media screen and (max-width: 1100px) {{
+            .carbonlens-fixed-navbar, .carbonlens-fixed-navbar:hover {{
+                display: flex !important; flex-wrap: wrap !important; justify-content: flex-start !important;
+                padding: 8px 12px !important; gap: 4px 6px !important;
+            }}
+            .carbonlens-fixed-navbar::after {{ content: ""; order: 2; flex-basis: 100%; }}
+            .carbonlens-fixed-navbar > [data-testid="stColumn"]:nth-child(n+2):nth-child(-n+5) {{ order: 3; }}
+            .carbonlens-fixed-navbar > [data-testid="stColumn"]:nth-child(6) {{ order: 1; margin-left: auto !important; margin-right: 0 !important; }}
+            .carbonlens-fixed-navbar > [data-testid="stColumn"]:nth-child(7) {{ order: 1; }}
+            .carbonlens-fixed-navbar > [data-testid="stColumn"]:nth-child(1) img {{ height: 44px !important; }}
+        }}
+        @media screen and (max-width: 500px) {{
+            .carbonlens-fixed-navbar, .carbonlens-fixed-navbar:hover {{ padding: 8px !important; gap: 4px !important; }}
+            .carbonlens-fixed-navbar > [data-testid="stColumn"]:nth-child(1) img {{ height: 34px !important; }}
+            .carbonlens-fixed-navbar > [data-testid="stColumn"]:nth-child(6) [data-testid="stPageLink"] a {{ padding: 6px 10px !important; }}
+            .carbonlens-fixed-navbar > [data-testid="stColumn"]:nth-child(7) {{ width: 36px !important; border-left: 0; padding-left: 0 !important; }}
+            .carbonlens-fixed-navbar > [data-testid="stColumn"]:nth-child(7) .goog-te-gadget-simple {{ padding: 4px !important; }}
         }}
         </style>
         """,
@@ -729,7 +837,7 @@ def render_navbar(active: str = "") -> None:
     if logo_b64:
         logo_html = (
             '<a href="/" target="_self" style="display:inline-block; line-height:0;">'
-            f'<img src="data:image/png;base64,{logo_b64}" style="height:70px; display:block; border-radius:4px;">'
+            f'<img src="data:image/png;base64,{logo_b64}" style="height:64px; display:block; border-radius:4px;">'
             "</a>"
         )
     else:
@@ -740,35 +848,45 @@ def render_navbar(active: str = "") -> None:
 
     st.markdown('<div id="carbonlens-navbar-marker"></div>', unsafe_allow_html=True)
 
-    # One column per link, built from NAV_LINKS rather than a fixed three.
-    columns = st.columns([1.1] + NAV_LINK_WIDTHS + [1.0, 1.0, 0.8])
-    logo_col = columns[0]
-    link_cols = columns[1:1 + len(NAV_LINKS)]
-    about_us_col, account_col, lang_col = columns[-3:]
+    columns = st.columns([1.1, 2.2, 1.2, 1.6, 1.0, 1.0, 0.8])
+    logo_col, menu_cols = columns[0], columns[1:1 + len(NAV_MENU)]
+    account_col, lang_col = columns[-2:]
 
     with logo_col:
         st.markdown(logo_html, unsafe_allow_html=True)
-
-    for col, (label, target) in zip(link_cols, NAV_LINKS):
-        with col:
-            st.page_link(target, label=label)
 
     # IMPORTANT: these were raw <a href> links, which do a FULL page load.
     # A full load starts a new Streamlit session, and session_state is per
     # session -- so clicking "About Us" or "Sign in" silently logged the user
     # out. st.page_link navigates within the same session and keeps them
     # signed in. Styling is worth less than not losing the login.
-    with about_us_col:
-        st.page_link(ABOUT_US_PAGE, label="About Us")
+    for index, (col, (label, target, children)) in enumerate(zip(menu_cols, NAV_MENU)):
+        with col:
+            with st.container(key=f"menu_{index}"):
+                st.page_link(target, label=label)
+                if children:
+                    with st.container(key=f"sub_{index}"):
+                        for child, page in children:
+                            st.page_link(page, label=child)
 
     with account_col:
-        signed_in_as = st.session_state.get(_SESSION_NAME_KEY) or st.session_state.get(
-            _SESSION_USER_KEY
-        )
-        st.page_link(
-            ACCOUNT_PAGE,
-            label=signed_in_as if signed_in_as else "Sign in",
-        )
+        if LOGIN_DISABLED:
+            # No sign-in link: drop the column and let language take its place.
+            st.markdown(
+                "<style>"
+                '.carbonlens-fixed-navbar > [data-testid="stColumn"]:nth-child(6) { display: none !important; }'
+                '@media screen and (max-width: 1100px) { .carbonlens-fixed-navbar > [data-testid="stColumn"]:nth-child(7) { margin-left: auto !important; } }'
+                "</style>",
+                unsafe_allow_html=True,
+            )
+        else:
+            signed_in_as = st.session_state.get(_SESSION_NAME_KEY) or st.session_state.get(
+                _SESSION_USER_KEY
+            )
+            st.page_link(
+                ACCOUNT_PAGE,
+                label=signed_in_as if signed_in_as else "Sign in",
+            )
 
     with lang_col:
         st.markdown(
@@ -782,167 +900,280 @@ def render_navbar(active: str = "") -> None:
 
     components.html(_NAVBAR_FIX_SCRIPT + _GTRANSLATE_SCRIPT, height=0)
 
+    for _, _, children in NAV_MENU:
+        if active in [child for child, _ in children]:
+            with st.container(key="subnav", horizontal=True):
+                for child, page in children:
+                    st.page_link(page, label=child)
+
 # ---------------------------------------------------------------------------
 # Hero banner (homepage only)
 # ---------------------------------------------------------------------------
-def render_hero(tags: list, headline: str, subheadline: str = "") -> None:
+def _html(markup: str) -> str:
+    """Join lines so Markdown never treats indented HTML as a code block."""
+    return "".join(line.strip() + " " for line in markup.splitlines() if line.strip())
+
+
+def render_hero(tags: list, headline: str, subheadline: str = "", video_path: Path = None) -> None:
     bg_b64 = _b64(HERO_BG_PATH)
-
+    bg_image = "linear-gradient(to right, rgba(6,14,24,0.92) 0%, rgba(6,14,24,0.55) 55%, rgba(6,14,24,0.25) 100%)"
     if bg_b64:
-        bg_style = (
-            f"background-image: "
-            f"linear-gradient(to bottom, rgba(14, 17, 23, 0) 50%, #0e1117 100%), "
-            f"linear-gradient(to left, rgba(14, 17, 23, 0) 20%, #0e1117 100%), "
-            f"url('data:image/jpeg;base64,{bg_b64}');"
-        )
-    else:
-        bg_style = """
-        background-image:
-            linear-gradient(
-                to bottom,
-                #0e1117 0%,
-                #1F4E3D 20%,
-                #2F855A 80%,
-                #0e1117 100%
-            );
-        """
-
-    tags_html = "".join([f'<span class="hero-tag">{t}</span>' for t in tags])
+        bg_image += f", url('data:image/jpeg;base64,{bg_b64}')"
 
     st.markdown(
-        f"""
+        _html(f"""
         <style>
-        html, body {{
-            margin: 0 !important;
-            padding: 0 !important;
-            overflow-x: hidden !important;
-        }}
-
+        html, body {{ margin: 0 !important; padding: 0 !important; overflow-x: hidden !important; }}
         [data-testid="stAppViewContainer"],
         [data-testid="stMain"],
         [data-testid="stMainBlockContainer"],
         [data-testid="stAppViewBlockContainer"],
         .block-container,
         section.main,
-        section.main > div {{
-            max-width: none !important;
-            margin: 0 !important;
-            padding: 0 !important;
-        }}
-
-        [data-testid="stVerticalBlock"] {{
-            gap: 0 !important;
-        }}
-
-        .hero-full-bleed {{
-            {bg_style}
-            background-size: cover !important;
-            background-position: center center !important;
-            background-repeat: no-repeat !important;
-            width: 100vw !important;
-            min-width: 100vw !important;
-            min-height: 100vh !important;
-            min-height: 100svh !important;
-            position: relative !important;
-            left: 50% !important;
-            margin-left: -50vw !important;
-            margin-right: -50vw !important;
-            margin-top: 0 !important;
-            margin-bottom: 0 !important;
-            padding: calc(var(--carbonlens-navbar-height, {CONTENT_TOP_OFFSET_PX}px) + 2rem) clamp(24px, 9vw, 180px) 4rem clamp(24px, 9vw, 180px) !important;
-            display: flex !important;
-            flex-direction: column !important;
+        section.main > div {{ max-width: none !important; margin: 0 !important; padding: 0 !important; }} .stApp [data-testid="stMain"] [data-testid="stMainBlockContainer"].block-container {{ padding: 0 !important; }} .stApp [data-testid="stMain"] [data-testid="stAppIframeResizerAnchor"] {{ padding: 0 !important; }}
+        [data-testid="stVerticalBlock"] {{ gap: 0 !important; }}
+        .st-key-hero {{
+            background-color: #060E18;
+            background-image: {bg_image};
+            background-size: cover;
+            background-position: center;
+            min-height: 86vh;
             justify-content: center !important;
-            box-sizing: border-box !important;
-            overflow: hidden !important;
+            box-sizing: border-box;
+            padding: calc(var(--carbonlens-navbar-height, {CONTENT_TOP_OFFSET_PX}px) + 24px) clamp(20px, 5vw, 96px) 56px clamp(20px, 5vw, 96px);
         }}
-
-        .hero-headline {{
-            font-family: 'Anta', sans-serif !important;
-            color: white !important;
-            font-size: 55px !important; 
-            font-weight: 400 !important;
-            line-height: 1.2 !important;
-            max-width: 760px !important;
-            margin: 0 0 1.2rem 0 !important;
-            text-shadow: 0 2px 10px rgba(0, 0, 0, 1) !important;
+        .st-key-hero [data-testid="stHorizontalBlock"] {{ align-items: center; gap: 48px; }}
+        .st-key-hero .hero-headline {{ font-size: clamp(32px, 3.6vw, 56px); font-weight: 800; line-height: 1.25; color: #FFFFFF; margin-bottom: 20px; }}
+        .st-key-hero .hero-tags {{ display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }}
+        .st-key-hero .hero-tag {{ font-size: 14px; font-weight: 700; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.45); background: rgba(6,14,24,0.55); padding: 6px 14px; }}
+        .st-key-hero .hero-subheadline {{ font-size: clamp(16px, 1.3vw, 21px); line-height: 1.7; color: #FFFFFF; margin-bottom: 32px; }}
+        .st-key-hero [data-testid="stPageLink"] a {{
+            display: inline-flex !important; width: auto !important; border-radius: 0 !important;
+            background: #B4560A !important; padding: 14px 28px !important;
         }}
-
-        .hero-tags-container {{
-            display: flex !important;
-            flex-wrap: wrap !important;
-            gap: 12px !important;
-            margin-bottom: 1.4rem !important;
-        }}
-
-        .hero-tag {{
-            font-family: 'Anta', sans-serif !important;
-            width: fit-content !important;
-            padding: 0.4rem 1.1rem !important;
-            background: rgba(17, 24, 39, 0.6) !important; 
-            color: white !important;
-            border-radius: 16px !important; 
-            font-size: 16px !important; 
-            letter-spacing: 0.06em !important;
-            text-transform: uppercase !important;
-            backdrop-filter: blur(4px) !important;
-            -webkit-backdrop-filter: blur(4px) !important;
-        }}
-
-        .hero-subheadline {{
-            font-family: 'Noto Serif', serif !important;
-            color: #E5E7EB !important;
-            font-size: clamp(1rem, 1.8vw, 1.3rem) !important; 
-            line-height: 1.6 !important;
-            max-width: 640px !important;
-            margin: 0 !important;
-            text-shadow: 0 1px 6px rgba(0, 0, 0, 1) !important;
-        }}
-
-        .hero-cta-button {{
-            font-family: 'Anta', sans-serif !important;
-            display: inline-flex !important;
-            align-items: center !important;
-            justify-content: center !important;
-            width: fit-content !important;
-            padding: 0.75rem 2.2rem !important;
-            margin-top: 2rem !important; 
-            background: linear-gradient(135deg, #2F855A, #1F4E3D) !important;
-            color: #FFFFFF !important;
-            border-radius: 30px !important; 
-            font-size: 20px !important;
-            font-weight: 600 !important;
-            text-decoration: none !important;
-            transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1) !important;
-            box-shadow: 0 4px 15px rgba(47, 133, 90, 0.35) !important;
-            border: 1px solid rgba(255, 255, 255, 0.12) !important;
-        }}
-
-        .hero-cta-button:hover {{
-            transform: translateY(-2px) !important; 
-            background: linear-gradient(135deg, #38A169, #2F855A) !important; 
-            box-shadow: 0 6px 22px rgba(47, 133, 90, 0.55) !important;
-            color: #FFFFFF !important;
-        }}
-
-        @media screen and (max-width: 900px) {{
-            .hero-full-bleed {{
-                padding: calc(var(--carbonlens-navbar-height, {CONTENT_TOP_OFFSET_PX}px) + 1.5rem) 1.5rem 3rem 1.5rem !important;
-            }}
-        }}
+        .st-key-hero_actions {{ margin-top: 28px; gap: 16px !important; align-items: center !important; }}
+        .st-key-hero_actions [data-testid="stPageLink"], .st-key-hero_actions > div {{ margin: 0 !important; padding: 0 !important; }}
+        .st-key-hero_actions [data-testid="stPageLink"] a {{ height: 54px; margin: 0 !important; align-items: center !important; box-sizing: border-box; }}
+        .st-key-hero [data-testid="stPageLink"] a:hover {{ background: #944506 !important; }}
+        .st-key-hero [data-testid="stPageLink"] a p {{ font-size: 18px !important; font-weight: 700 !important; color: #FFFFFF !important; white-space: normal !important; }}
+        .st-key-hero_actions > div:nth-child(2) [data-testid="stPageLink"] a {{ background: #0F7C54 !important; }}
+        .st-key-hero_actions > div:nth-child(2) [data-testid="stPageLink"] a:hover {{ background: #0B6242 !important; }}
+        .st-key-hero video {{ width: 100%; aspect-ratio: 16 / 9; border-radius: 0 !important; background: #000; box-shadow: 0 12px 40px rgba(0,0,0,0.55); }}
         </style>
-
-        <div class="hero-full-bleed">
-            <div class="hero-headline">{headline}</div>
-            <div class="hero-tags-container">
-                {tags_html}
-            </div>
-            <p class="hero-subheadline">{subheadline}</p>
-            <a href="/Emission_Calculation" target="_self" class="hero-cta-button">Launch Emission Calculator</a>
-        </div>
-        """,
+        """),
         unsafe_allow_html=True,
     )
+
+    tags_html = "".join(f'<span class="hero-tag">{t}</span>' for t in tags)
+    with st.container(key="hero"):
+        left, right = st.columns([1, 1.1])
+        with left:
+            st.markdown(
+                _html(f"""
+                <div class="hero-headline">{headline}</div>
+                <div class="hero-tags">{tags_html}</div>
+                <div class="hero-subheadline">{subheadline}</div>
+                """),
+                unsafe_allow_html=True,
+            )
+            with st.container(horizontal=True, key="hero_actions"):
+                st.page_link("pages/1_Emission_Calculation.py", label="Try Footprint Calculation \u2192", width="content")
+                st.page_link(CONTACT_PAGE, label="Contact Us", width="content")
+        with right:
+            if video_path and video_path.exists():
+                st.video(str(video_path))
+
+
+# ---------------------------------------------------------------------------
+# Team list (Contact page): one member per row
+# ---------------------------------------------------------------------------
+# Add more information to a member by appending strings to "details".
+TEAM = [
+    {"photo": "thanapat", "name": "Thanapat Wattanaserarat", "role": "CEO, Researcher",
+     "focus": "Founder \u2022 Carbon Specialist", "school": "Tohoku University",
+     "details": ["PhD Researcher \u2022 Carbon Capture \u2022 LCA \u2022 CFD"]},
+    {"photo": "nathapol", "name": "Nathapol Siriphokkul", "role": "CTO, Researcher",
+     "focus": "IoT \u2022 Front-end", "school": "Tohoku University",
+     "details": ["MEMS Researcher \u2022 Sensors \u2022 Coding \u2022 Integration"]},
+    {"photo": "jakkradul", "name": "Jakkradul Suwanrungruang", "role": "CTO, Entrepreneur",
+     "focus": "Mathematical Model \u2022 Back-end", "school": "Tohoku University",
+     "details": ["Thailand Physics Olympiad Gold Medalist \u2022 Quantitative Analysis \u2022 Startup"]},
+    {"photo": "poonyanin", "name": "Poonyanin Boonson", "role": "CMO, Entrepreneur",
+     "focus": "Business \u2022 Thai\u2013Japanese Coordination", "school": "Thai-Nichi Institute of Technology",
+     "details": ["Business \u2022 Marketing \u2022 Japanese Communication"]},
+    {"photo": "phichamon", "name": "Phichamon Tangsuksirichit", "role": "COO, Entrepreneur",
+     "focus": "AI \u2022 Carbon Regulations", "school": "Thai-Nichi Institute of Technology",
+     "details": ["Autonomous Vehicle & MPC Research \u2022 AI Control \u2022 Robotics"]},
+    {"photo": "mizuki", "name": "Mizuki Kando", "role": "Agricultural Specialist",
+     "focus": "Agriculture \u2022 International Coordination", "school": "Tohoku University",
+     "details": ["Agricultural Expertise \u2022 International Communication"]},
+]
+
+
+def render_team() -> None:
+    rows = []
+    for member in TEAM:
+        photo = _b64(ASSETS_DIR / "team" / f"{member['photo']}.jpg")
+        img = f'<img src="data:image/jpeg;base64,{photo}" alt="{member["name"]}">' if photo else ""
+        details = "".join(f"<div class='team-detail'>{d}</div>" for d in member["details"])
+        rows.append(_html(f"""
+        <div class="team-row">
+          {img}
+          <div>
+            <div class="team-role">{member["role"]}</div>
+            <div class="team-name">{member["name"]}</div>
+            <div class="team-focus">{member["focus"]}</div>
+            <div class="team-school">{member["school"]}</div>
+            {details}
+          </div>
+        </div>
+        """))
+    st.markdown(
+        _html("""
+        <style>
+        .team { max-width: 860px; margin: 24px auto 64px auto; }
+        .team .team-title { font-size: 32px; font-weight: 700; color: #FFFFFF; margin-bottom: 20px; }
+        .team .team-row { display: flex; gap: 28px; align-items: flex-start; padding: 24px; margin-bottom: 16px;
+            background: rgba(10, 28, 48, 0.88); border: 1px solid rgba(110, 220, 168, 0.28); }
+        .team .team-row img { width: 168px; height: 168px; object-fit: cover; flex: none; }
+        .team .team-role { font-size: 14px; font-weight: 700; color: #6EDCA8; line-height: 1.5; }
+        .team .team-name { font-size: 22px; font-weight: 700; color: #FFFFFF; line-height: 1.4; }
+        .team .team-focus { font-size: 16px; color: #FFFFFF; line-height: 1.6; margin-top: 4px; }
+        .team .team-school, .team .team-detail { font-size: 14px; color: #B9C7D6; line-height: 1.6; }
+        .team .team-detail { margin-top: 8px; }
+        @media screen and (max-width: 600px) {
+            .team { width: calc(100vw - 40px); margin-left: 50%; transform: translateX(-50%); } .team .team-row { flex-direction: column; gap: 16px; padding: 20px; }
+        }
+        </style>
+        """)
+        + '<div class="team"><div class="team-title">Our Team</div>' + "".join(rows) + "</div>",
+        unsafe_allow_html=True,
+    )
+
+
+# Shared by the light sections below the hero. The doubled selector
+# (.stMarkdown .cl-light) outranks the global white-text rules above.
+_SECTION_CSS = """
+<style>
+.cl-section { width: 100%; box-sizing: border-box; padding: 64px clamp(20px, 5vw, 96px); }
+.cl-white { background: #FFFFFF; }
+.cl-teal { background: #E6F4EE; }
+.stMarkdown .cl-light, .stMarkdown .cl-light * { color: #123A2F !important; font-size: 16px; }
+.stMarkdown .cl-light .cl-title { font-size: 32px; font-weight: 800; text-align: center; line-height: 1.3; margin-bottom: 8px; }
+.stMarkdown .cl-light .cl-rule { width: 56px; height: 4px; background: #0F7C54; margin: 0 auto 36px auto; }
+</style>
+"""
+
+_ICONS = {
+    "factory": '<path d="M3 21V9l6 4V9l6 4V4h6v17H3z"/>',
+    "box": '<path d="M3 7l9-4 9 4v10l-9 4-9-4V7zm0 0l9 4 9-4m-9 4v10"/>',
+    "truck": '<path d="M2 6h12v10H2zM14 10h4l4 3v3h-8M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm11 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/>',
+    "building": '<path d="M4 21V3h11v18M15 9h5v12M2 21h20M7 7h2m2 0h1M7 11h2m2 0h1M7 15h2m2 0h1"/>',
+    "calculator": '<path d="M5 3h14v18H5zM8 6h8v3H8zM8 13h.5M12 13h.5M16 13h.5M8 17h.5M12 17h.5M16 17h.5"/>',
+    "report": '<path d="M6 3h9l4 4v14H6zM15 3v4h4M9 17v-3m4 3v-6m3 6v-4"/>',
+    "link": '<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>',
+}
+
+
+def _icon(name: str, size: int = 32) -> str:
+    return (
+        f'<svg width="{size}" height="{size}" viewBox="0 0 24 24" fill="none" '
+        'stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" '
+        f'stroke-linecap="round">{_ICONS.get(name, "")}</svg>'
+    )
+
+
+def render_logo_strip(title: str, folder: str) -> None:
+    """A white row of event/organisation images taken from assets/<folder>."""
+    cells = "".join(
+        f'<div class="cl-logo"><img src="{_image_src(f"{folder}/{path.name}")}" alt="{title}"></div>'
+        for path in sorted((ASSETS_DIR / folder).glob("*.png"))
+    )
+    if not cells:
+        return
+    st.markdown(
+        _html(_SECTION_CSS + f"""
+        <style>
+        .cl-logos {{ display: flex; flex-wrap: wrap; justify-content: center; }}
+        .cl-logo {{ width: 200px; height: 112px; display: flex; align-items: center; justify-content: center; border: 1px solid #C9DED6; margin: 0 -1px -1px 0; padding: 10px; box-sizing: border-box; background: #FFFFFF; }}
+        .cl-logo img {{ max-width: 100%; max-height: 90px; object-fit: contain; }}
+        @media screen and (max-width: 600px) {{ .cl-logo {{ width: 50%; height: 96px; }} }}
+        </style>
+        <div class="cl-section cl-white cl-light">
+        <div class="cl-title">{title}</div><div class="cl-rule"></div>
+        <div class="cl-logos">{cells}</div>
+        </div>
+        """),
+        unsafe_allow_html=True,
+    )
+
+
+def render_infographic() -> None:
+    """Business strategy as three numbered columns with 3D illustrations."""
+    def column(number, title, image, alt, caption, bullets):
+        items = "".join(f"<li>{b}</li>" for b in bullets)
+        return (f'<div class="bs-col"><div class="bs-num">{number}</div>'
+                f'<div class="bs-col-title">{title}</div>'
+                f'<img src="{_image_src(f"infographic/{image}.png")}" alt="{alt}">'
+                f'<div class="bs-caption">{caption}</div><ul>{items}</ul></div>')
+
+    later = '<span class="bs-tag">next</span>'
+    columns = (
+        column("01", "Turn monthly records into product footprints", "footprint",
+               "Documents, a factory and a footprint split into three parts",
+               "From materials and energy through to end of life",
+               ["Register each product and what one unit uses",
+                "Enter one month of production, materials, energy and sales",
+                "Get a footprint per product and per buyer",
+                "Add transport, packaging, waste, product use and end of life",
+                "Keep bills and receipts with each month"])
+        + column("02", "Answer your buyer's Scope 3 request", "loop",
+                 "A loop from buyer to factory to calculation to report and back",
+                 "Buyer asks, factory enters, we calculate, report returns",
+                 ["For mid-size exporting manufacturers: auto parts, electronics, packaging, food, metal",
+                  "Large buyers compare suppliers per unit (demo emission factors)",
+                  "Download the report for your buyer",
+                  "Charts by source, product, buyer and month"])
+        + column("03", "One partner from setup to support", "service",
+                 "A factory surrounded by records, meters, goods, transport and people",
+                 "Setup, subscription, then expert help",
+                 ["One-time setup: your products and recipes",
+                  "Base subscription: your carbon database and monthly reports",
+                  f"Prepaid expert support on carbon rules and CBAM {later}",
+                  f"Meter and ERP connection and automation {later}"])
+    )
+    st.markdown(
+        _html(_SECTION_CSS + f"""
+        <style>
+        .bs-wrap {{ max-width: 1280px; margin: 0 auto; }}
+        .stMarkdown .cl-light .bs-lead {{ font-size: 17px; line-height: 1.7; max-width: 74ch; margin: 0 auto 48px auto; text-align: center; }}
+        .bs-grid {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; }}
+        .bs-col {{ display: flex; flex-direction: column; text-align: center; }}
+        .stMarkdown .cl-light .bs-num {{ align-self: center; font-size: 52px; font-weight: 800; line-height: 1.1; color: #0F7C54 !important; border-bottom: 4px solid #0F7C54; margin-bottom: 16px; }}
+        .stMarkdown .cl-light .bs-col-title {{ font-size: 21px; font-weight: 800; line-height: 1.4; min-height: 60px; text-wrap: balance; }}
+        .bs-col img {{ width: 100%; aspect-ratio: 4 / 3; object-fit: contain; margin: 8px 0; }}
+        .stMarkdown .cl-light .bs-caption {{ font-size: 17px; font-weight: 800; line-height: 1.5; min-height: 52px; color: #0F7C54 !important; margin-bottom: 16px; text-wrap: balance; }}
+        .stMarkdown .cl-light .bs-col ul {{ flex: 1; margin: 0; background: #FFFFFF; text-align: left; padding: 22px 24px 22px 42px; box-shadow: 0 14px 32px rgba(11, 59, 51,0.12); }}
+        .stMarkdown .cl-light .bs-col li {{ font-size: 15px; line-height: 1.65; margin: 0 0 10px 0; }}
+        .stMarkdown .cl-light .bs-col li::marker {{ color: #0F7C54; }}
+        .stMarkdown .cl-light .bs-tag {{ font-size: 12px; font-weight: 700; border: 1px dashed #0F7C54; padding: 1px 7px; margin-left: 6px; white-space: nowrap; }}
+        @media screen and (max-width: 900px) {{
+            .bs-grid {{ grid-template-columns: 1fr; gap: 48px; max-width: 520px; margin: 0 auto; }}
+            .stMarkdown .cl-light .bs-col-title, .stMarkdown .cl-light .bs-caption {{ min-height: 0; }}
+        }}
+        </style>
+        <div class="cl-section cl-teal cl-light">
+        <div class="bs-wrap">
+        <div class="cl-title">Our Business Strategy</div><div class="cl-rule"></div>
+        <div class="bs-lead">We follow a product from raw materials to end of life. Large buyers need that data from their suppliers for Scope 3, and the EU's carbon border charge (CBAM) now reaches imports such as steel and aluminium. We start with mid-size manufacturers that export.</div>
+        <div class="bs-grid">{columns}</div>
+        </div>
+        </div>
+        """),
+        unsafe_allow_html=True,
+    )
+
+
 def render_quick_link_card(column, label_top: str, title: str, target: str) -> None:
     with column:
         st.markdown(
@@ -955,7 +1186,7 @@ def render_quick_link_card(column, label_top: str, title: str, target: str) -> N
                 <div style="padding:1.4rem 1rem;">
                     <div style="font-weight:600; color:#1F2937; font-size:1.15rem;">{title}</div>
                 </div>
-                <div style="height:6px; background:#6B8E4E;"></div>
+                <div style="height:6px; background:#0F7C54;"></div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -1044,6 +1275,21 @@ _CAROUSEL_SCRIPT_TEMPLATE = """
             window.parent.addEventListener('resize', updateButtons);
 
             updateButtons();
+
+            track.addEventListener('click', function(event) {
+                var card = event.target.closest('a.carousel-card');
+                if (!card || event.ctrlKey || event.metaKey || event.shiftKey) { return; }
+                var path = card.getAttribute('href');
+                var links = doc.querySelectorAll('.carbonlens-fixed-navbar a[href]');
+                for (var i = 0; i < links.length; i++) {
+                    if (new URL(links[i].href).pathname.endsWith(path)) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        links[i].click();
+                        return;
+                    }
+                }
+            }, true);
         } catch (e) {
             /* ignore */
         }
@@ -1060,165 +1306,67 @@ _CAROUSEL_SCRIPT_TEMPLATE = """
 
 def render_card_carousel(section_title: str, cards: list, carousel_id: str = None) -> None:
     """
-    A horizontally-scrollable row of large image cards (title + description
-    + "Read more" over a bottom gradient), with prev/next arrow buttons.
-    Shows exactly 3 per row on wide screens; if more than 3 cards are
-    passed, the extras scroll into view via the arrows instead of wrapping.
+    A white section with a horizontally scrolling row of square-cornered
+    feature cards and prev/next arrows.
 
     `cards` is a list of dicts, each with:
-        image       - filename under assets/, or an http(s) URL
+        image       - filename under assets/ (teal panel if missing)
         title       - card headline
-        description - 1-2 sentence summary (visually clamped to 2 lines)
-        link        - page path or URL the whole card navigates to
+        description - 1-2 sentence summary
+        link        - page URL such as "/Products"
         link_text   - optional, defaults to "Read more"
     """
     cid = carousel_id or f"{_slugify(section_title)}-{uuid.uuid4().hex[:6]}"
 
-    cards_html = ""
-    for card in cards:
-        img_src = _image_src(card.get("image", ""))
-        
-        # --- GRADIENT ONLY AT THE BOTTOM ---
-        bg = (
-            f"background-image: linear-gradient(to bottom, rgba(14,17,23,0) 0%, rgba(14,17,23,0) 0%, rgba(14,17,23,0.98) 100%), url('{img_src}');"
-            if img_src
-            else "background-image: linear-gradient(135deg, #1F4E3D, #0e1117);"
-        )
-        # -----------------------------------
-        
-        link_text = card.get("link_text", "Read more")
-        cards_html += f"""
-        <a class="carousel-card" href="{card.get('link', '#')}" target="_self" style="{bg}">
-            <div class="carousel-card-body">
-                <div class="carousel-card-title">{card.get('title', '')}</div>
-                <div class="carousel-card-desc">{card.get('description', '')}</div>
-                <div class="carousel-card-cta">{link_text} &#8599;</div>
-            </div>
-        </a>
-        """
-    st.markdown(
-        f"""
-        <style>
-        .carousel-section-{cid} {{
-            width: 100%;
-            margin: 1rem 0 2.5rem 0;
-        }}
-        .carousel-header-{cid} {{
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            margin-bottom: 1rem;
-        }}
-        h2.carousel-title-{cid} {{
-            font-family: 'Noto Serif', serif !important;
-            font-size: 2rem !important;
-            color: #FFFFFF !important;
-            margin: 0 !important;
-        }}
-        .carousel-arrows-{cid} {{
-            display: flex;
-            gap: 10px;
-        }}
-        .carousel-arrow-btn {{
-            width: 42px;
-            height: 42px;
-            border-radius: 50%;
-            border: 1px solid rgba(255,255,255,0.18);
-            background-color: rgba(14, 17, 23, 0.6);
-            color: #FFFFFF;
-            font-size: 1.2rem;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            cursor: pointer;
-            transition: background-color 0.2s ease, transform 0.15s ease;
-        }}
-        .carousel-arrow-btn:hover {{
-            background-color: rgba(91, 127, 69, 0.85);
-            transform: translateY(-1px);
-        }}
-        .carousel-track-{cid} {{
-            display: flex;
-            gap: 24px;
-            overflow-x: auto;
-            scroll-snap-type: x mandatory;
-            scrollbar-width: none;
-            -ms-overflow-style: none;
-            padding-bottom: 4px;
-        }}
-        .carousel-track-{cid}::-webkit-scrollbar {{ display: none; }}
-        .carousel-card {{
-            flex: 0 0 calc((100% - 48px) / 3);
-            min-width: 280px;
-            aspect-ratio: 1 / 1;
-            border-radius: 18px;
-            background-size: cover;
-            background-position: center;
-            position: relative;
-            overflow: hidden;
-            text-decoration: none;
-            scroll-snap-align: start;
-            box-shadow: 0 6px 20px rgba(0,0,0,0.3);
-            transition: transform 0.25s ease;
-        }}
-        .carousel-card:hover {{
-            transform: translateY(-4px);
-        }}
-        .carousel-card-body {{
-            position: absolute;
-            left: 0; right: 0; bottom: 0;
-            padding: 1.4rem 1.3rem;
-        }}
-        .carousel-card-title {{
-            font-family: 'Anta', sans-serif;
-            font-size: 1.5rem;
-            color: #FFFFFF;
-            margin-bottom: 0.4rem;
-            line-height: 1.25;
-            /* Adds a strong, dark shadow right behind the title */
-            text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
-        }}
-        .carousel-card-desc {{
-            font-family: 'Noto Serif', serif;
-            font-size: 0.75rem;
-            color: #E5E7EB;
-            opacity: 0.85;
-            margin-bottom: 0.7rem;
-            display: -webkit-box;
-            -webkit-line-clamp: 2;
-            -webkit-box-orient: vertical;
-            overflow: hidden;
-            /* Adds a slightly tighter shadow for the smaller text */
-            text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
-        }}
-        .carousel-card-cta {{
-            font-family: 'Noto Serif', serif;
-            font-weight: 600;
-            font-size: 1rem;
-            color: #FFFFFF;
-            /* Adds a shadow to the call-to-action text */
-            text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
-        }}
-        @media screen and (max-width: 900px) {{
-            .carousel-card {{
-                flex: 0 0 85%;
-            }}
-        }}
-        </style>
+    def chevron(path, size=18):
+        return (f'<svg width="{size}" height="{size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+                f'stroke-width="2.2"><path d="{path}"/></svg>')
 
-        <div class="carousel-section-{cid}">
-            <div class="carousel-header-{cid}">
-                <h2 class="carousel-title-{cid}">{section_title}</h2>
-                <div class="carousel-arrows-{cid}">
-                    <div class="carousel-arrow-btn" id="carousel-prev-{cid}">&#8249;</div>
-                    <div class="carousel-arrow-btn" id="carousel-next-{cid}">&#8250;</div>
-                </div>
-            </div>
-            <div class="carousel-track-{cid}" id="carousel-track-{cid}">
-                {cards_html}
-            </div>
+    def background(card):
+        src = _image_src(card.get("image", ""))
+        shade = "linear-gradient(to bottom, rgba(6,14,24,0) 35%, rgba(6,14,24,0.94) 82%)"
+        return f"background-image: {shade}, url('{src}');" if src else ""
+
+    cards_html = "".join(
+        _html(f"""
+        <a class="carousel-card" href="{card.get('link', '/')}" target="_self" style="{background(card)}">
+        <div class="carousel-card-body">
+        <div class="carousel-card-title">{card.get('title', '')}</div>
+        <div class="carousel-card-desc">{card.get('description', '')}</div>
+        <div class="carousel-card-cta">{card.get('link_text', 'Read more')} {chevron('M4 12h15M13 6l6 6-6 6', 16)}</div>
         </div>
-        """,
+        </a>
+        """)
+        for card in cards
+    )
+    st.markdown(
+        _html(_SECTION_CSS + f"""
+        <style>
+        .carousel-head {{ display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 16px; }}
+        .stMarkdown .cl-light .carousel-arrow-btn {{ width: 44px; height: 44px; border: 1px solid #0F7C54; color: #0F7C54 !important; font-size: 24px; display: flex; align-items: center; justify-content: center; cursor: pointer; }}
+        .stMarkdown .cl-light .carousel-arrow-btn:hover {{ background: #E6F4EE; }}
+        .carousel-track-{cid} {{ display: flex; gap: 24px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; padding: 4px 0 12px 0; }}
+        .carousel-track-{cid}::-webkit-scrollbar {{ display: none; }}
+        .stMarkdown .cl-light a.carousel-card {{ flex: 0 0 calc((100% - 48px) / 3); min-width: 280px; aspect-ratio: 1 / 1; display: flex; flex-direction: column; justify-content: flex-end; background-color: #125A49; background-size: cover; background-position: center; text-decoration: none; scroll-snap-align: start; box-sizing: border-box; transition: transform 0.25s ease, box-shadow 0.25s ease; }}
+        .stMarkdown .cl-light a.carousel-card:hover {{ transform: translateY(-4px); box-shadow: 0 14px 30px rgba(6,14,24,0.30); }}
+        .stMarkdown .cl-light a.carousel-card:focus-visible {{ outline: 3px solid #0F7C54; outline-offset: 2px; }}
+        .stMarkdown .cl-light a.carousel-card * {{ color: #FFFFFF !important; }}
+        .carousel-card-body {{ padding: 24px; }}
+        .stMarkdown .cl-light .carousel-card-title {{ font-size: 24px; font-weight: 800; margin-bottom: 6px; }}
+        .stMarkdown .cl-light .carousel-card-desc {{ font-size: 15px; line-height: 1.55; margin-bottom: 12px; }}
+        .stMarkdown .cl-light .carousel-card-cta {{ font-size: 15px; font-weight: 700; }}
+        .carousel-card-cta svg {{ vertical-align: -3px; }}
+        @media screen and (max-width: 900px) {{ .stMarkdown .cl-light a.carousel-card {{ flex: 0 0 85%; }} }}
+        </style>
+        <div class="cl-section cl-white cl-light">
+        <div class="cl-title">{section_title}</div><div class="cl-rule"></div>
+        <div class="carousel-head">
+        <div class="carousel-arrow-btn" id="carousel-prev-{cid}">{chevron('M15 5l-7 7 7 7')}</div>
+        <div class="carousel-arrow-btn" id="carousel-next-{cid}">{chevron('M9 5l7 7-7 7')}</div>
+        </div>
+        <div class="carousel-track-{cid}" id="carousel-track-{cid}">{cards_html}</div>
+        </div>
+        """),
         unsafe_allow_html=True,
     )
 
@@ -1340,7 +1488,7 @@ def render_flip_card(
 
         .flip-card-hint {{
             margin-top: 1rem;
-            font-family: 'Noto Serif', serif;
+            font-family: 'Noto Sans', 'Noto Sans Thai', 'Noto Sans JP', sans-serif;
             color: #9CA3AF;
             font-size: 0.6rem;
             letter-spacing: 0.02em;
